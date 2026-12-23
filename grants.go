@@ -322,8 +322,9 @@ func authenticateClient(r *web.Request, id, secret string) (*Client, *oauthError
 
 	// Each check is a bcrypt hash, so failed ones are limited for each client
 	// and address, rather than for the address alone, which hosted clients
-	// share.
-	key := "passport.client-auth:" + client.ID.String() + ":" + r.IP()
+	// share. An IPv6 address counts with the rest of its /64, which one host
+	// can rotate through.
+	key := "passport.client-auth:" + client.ID.String() + ":" + r.IPNetwork()
 	var full *rate.TooManyAttemptsError
 	quota, err := rate.Check(r, key, failedClientAuthLimit)
 	if err != nil && !errors.As(err, &full) {

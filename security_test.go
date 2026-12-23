@@ -1,6 +1,7 @@
 package passport_test
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"testing"
@@ -136,4 +137,22 @@ func TestWrongClientSecretsAreLimited(t *testing.T) {
 		client.Post("/oauth/token", wrong).AssertUnauthorized()
 	}
 	client.Post("/oauth/token", wrong).AssertStatus(http.StatusTooManyRequests).AssertJSONPath("error", "invalid_client")
+}
+
+func TestWrongClientSecretsAreLimitedForEachIPv6Network(t *testing.T) {
+	client := newApp(t)
+	client.CommandArgs([]string{"passport:client", "--name", "Reports", "--client-credentials"}).AssertSuccessful()
+	reports, err := model.Query[passport.Client]().WhereEq("name", "Reports").First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong := url.Values{"grant_type": {"client_credentials"}, "client_id": {reports.ID.String()}, "client_secret": {"wrong"}}
+
+	// Rotating through the addresses of one /64 doesn't buy more guesses.
+	for i := range 10 {
+		client.WithIP(fmt.Sprintf("2001:db8:1:2::%x", i+1)).Post("/oauth/token", wrong).AssertUnauthorized()
+	}
+	client.WithIP("2001:db8:1:2:ffff::1").Post("/oauth/token", wrong).AssertStatus(http.StatusTooManyRequests)
+	// Another network has its own limit.
+	client.WithIP("2001:db8:1:3::1").Post("/oauth/token", wrong).AssertUnauthorized()
 }
